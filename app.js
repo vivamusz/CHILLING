@@ -17,7 +17,7 @@ let log = [];
 
 function setStatus(message) { status.textContent = message; }
 function setConnected(connected) {
-  connectButton.disabled = connected || !('serial' in navigator);
+  connectButton.disabled = connected || !window.isSecureContext || !('serial' in navigator);
   disconnectButton.disabled = !connected;
   el('baud').disabled = connected;
 }
