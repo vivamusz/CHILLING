@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#102434">
-  <meta name="description" content="Локальная диагностика последовательного соединения">
+  <meta name="description" content="Экспериментальный интерфейс последовательного соединения">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
   <title>CHILLING</title>
@@ -18,8 +18,8 @@
     .panel { background:#142b3b; border:1px solid #36566a; border-radius:14px; padding:16px; margin:16px 0 }
     .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
     label { display:block; font-weight:600 }
-    select,button { min-height:44px; border-radius:8px; border:1px solid #7492a5; font:inherit; padding:8px 12px }
-    select { background:#0b1925; color:#fff }
+    select,button,input:not([type=radio]) { min-height:44px; border-radius:8px; border:1px solid #7492a5; font:inherit; padding:8px 12px }
+    select,input:not([type=radio]) { background:#0b1925; color:#fff; max-width:100% }
     button { background:#daf2ff; color:#092032; font-weight:700; cursor:pointer }
     button:disabled { opacity:.48; cursor:not-allowed }
     button.secondary { background:#213e51; color:#fff }
@@ -28,11 +28,17 @@
     .stats { font-variant-numeric:tabular-nums; color:#c1d0da }
     pre { margin:10px 0 0; padding:12px; min-height:150px; max-height:300px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; background:#07131d; border-radius:8px; font:13px/1.5 ui-monospace,monospace }
     .note { font-size:.9rem }
+    .field { margin:12px 0 }
+    .field label { margin-bottom:5px }
+    fieldset { border:1px solid #36566a; border-radius:8px; margin:14px 0; padding:10px }
+    legend { font-weight:700; padding:0 5px }
+    .choice { display:block; padding:10px; min-height:44px }
+    .choice input { margin-right:8px }
   </style>
 </head>
 <body>
   <h1>CHILLING</h1>
-  <p>Диагностика последовательного соединения · только чтение</p>
+  <p>Прототип непрерывного режима · испытание на базе</p>
   <main>
     <section class="panel" aria-label="Соединение">
       <p id="support" role="status"></p>
@@ -46,6 +52,26 @@
       </div>
       <p>Состояние: <span id="status" role="status">Отключено</span></p>
       <div class="stats">Получено: <span id="bytes">0</span> байт · фрагментов: <span id="chunks">0</span></div>
+    </section>
+    <section class="panel" aria-label="Порядок работы">
+      <h2>Непрерывная запись</h2>
+      <p id="workflow-status" role="status">Сначала подключите прибор.</p>
+      <button id="choose-continuous" type="button" disabled>Выбрать непрерывную запись</button>
+      <fieldset id="geometry" disabled>
+        <legend>Тип скважины</legend>
+        <label class="choice"><input type="radio" name="geometry" value="inclined"> Скважина под углом</label>
+        <label class="choice"><input type="radio" name="geometry" value="vertical" disabled> Вертикальная скважина — позже</label>
+      </fieldset>
+      <form id="project-form">
+        <div class="field"><label for="hole-name">Буровая скважина</label><input id="hole-name" name="hole-name" type="text" maxlength="80" autocomplete="off" required disabled></div>
+        <div class="field"><label for="hole-id">Идентификатор скважины</label><input id="hole-id" name="hole-id" type="text" maxlength="80" autocomplete="off" required disabled></div>
+        <div class="field"><label for="start-depth">Начальная глубина, м</label><input id="start-depth" name="start-depth" type="number" step="0.01" min="0" value="0" required disabled></div>
+        <button id="save-project" type="submit" disabled>Сохранить данные</button>
+      </form>
+      <p id="project-summary" class="note">Данные скважины хранятся только в этой вкладке.</p>
+      <div class="row"><button id="start-stream" type="button" disabled>Начать обмен данными</button><button id="stop-stream" class="secondary" type="button" disabled>Остановить обмен</button></div>
+      <p id="stream-status" role="status">Обмен не запущен.</p>
+      <p class="note">Этот этап проверяет запуск потока. Активация измерения, поиск севера и расчёт азимута ещё не проверены.</p>
     </section>
     <section class="panel">
       <div class="row"><h2>HEX</h2></div>
@@ -70,7 +96,7 @@
     </section>
     <section class="panel">
       <div class="row"><button id="export" class="secondary" type="button" disabled>Сохранить журнал</button><button id="clear" class="secondary" type="button">Очистить</button></div>
-      <p class="note">Данные хранятся только в памяти этой вкладки. Сохранение начинается по нажатию кнопки. Приложение не отправляет команды в порт.</p>
+      <p class="note">Данные хранятся только в памяти этой вкладки. Журнал сохраняется по нажатию кнопки. В порт отправляются только команды начала и остановки обмена после вашего нажатия.</p>
     </section>
     <p class="note">Экспериментальный просмотр данных. Не использовать для производственных измерений.</p>
   </main>

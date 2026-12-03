@@ -1,4 +1,4 @@
-const CACHE = 'chilling-shell-v3';
+const CACHE = 'chilling-shell-v4';
 const SHELL = ['./', './index.html', './app.js', './protocol.mjs', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));

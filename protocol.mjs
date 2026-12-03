@@ -32,6 +32,14 @@ export class PacketScanner {
   reset() { this.buffer = new Uint8Array(); this.errors = 0; }
 }
 
+export function exchangeCommand(action) {
+  const code = action === 'start' ? 0x3a : action === 'stop' ? 0x3b : null;
+  if (code === null) throw new RangeError('Unsupported exchange action');
+  const body = [code, 0xff, 0xff];
+  const checksum = -body.reduce((sum, value) => sum + value, 0) & 0xff;
+  return Uint8Array.from([...body, checksum]);
+}
+
 export function inspectHexLines(text) {
   let valid = 0, invalid = 0, other = 0;
   for (const raw of text.split(/\r?\n/)) {

@@ -1,4 +1,4 @@
-import { PacketScanner, inspectHexLines } from './protocol.mjs';
+import { PacketScanner, exchangeCommand, inspectHexLines } from './protocol.mjs';
 
 const el = (id) => document.getElementById(id);
 const connectButton = el('connect');
@@ -18,12 +18,38 @@ let savedBytes = 0;
 let log = [];
 const scanner = new PacketScanner();
 let packetCount = 0;
+let continuousSelected = false;
+let projectDraft = null;
+let streamActive = false;
 
 function setStatus(message) { status.textContent = message; }
+function updateWorkflow() {
+  const connected = Boolean(port);
+  const inclined = el('geometry').querySelector('input[value="inclined"]').checked;
+  el('choose-continuous').disabled = !connected;
+  el('geometry').disabled = !connected || !continuousSelected;
+  for (const input of el('project-form').querySelectorAll('input')) input.disabled = !connected || !continuousSelected || !inclined;
+  el('save-project').disabled = !connected || !continuousSelected || !inclined;
+  el('start-stream').disabled = !connected || !projectDraft || streamActive;
+  el('stop-stream').disabled = !connected || !streamActive;
+  el('workflow-status').textContent = !connected ? 'Сначала подключите прибор.'
+    : !continuousSelected ? 'Выберите непрерывную запись.'
+    : !inclined ? 'Выберите скважину под углом.'
+    : !projectDraft ? 'Заполните данные скважины.'
+    : streamActive ? 'Обмен запущен. Ожидаем входящие данные.'
+    : 'Данные готовы. Можно начать обмен.';
+}
 function setConnected(connected) {
   connectButton.disabled = connected || !window.isSecureContext || !('serial' in navigator);
   disconnectButton.disabled = !connected;
   el('baud').disabled = connected;
+  updateWorkflow();
+}
+async function sendControl(action) {
+  if (!port?.writable) throw new Error('Запись в порт недоступна');
+  const writer = port.writable.getWriter();
+  try { await writer.write(exchangeCommand(action)); }
+  finally { writer.releaseLock(); }
 }
 function appendDisplay(target, line) {
   target.textContent = (target.textContent + line).slice(-MAX_DISPLAY);
@@ -35,6 +61,7 @@ function receive(value) {
   chunks += 1;
   el('bytes').textContent = totalBytes.toLocaleString('ru-RU');
   el('chunks').textContent = chunks.toLocaleString('ru-RU');
+  if (streamActive) el('stream-status').textContent = 'Входящие данные поступают.';
   const hex = Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join(' ');
   const ascii = Array.from(value, (byte) => byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : '.').join('');
   appendDisplay(el('hex'), hex + '\n');
@@ -73,8 +100,10 @@ async function readLoop(activePort) {
   } finally {
     if (port === activePort) {
       port = null;
+      streamActive = false;
       setConnected(false);
       setStatus('Соединение завершено');
+      el('stream-status').textContent = 'Соединение завершено.';
       try { await activePort.close(); } catch { /* Port may already be closed. */ }
     }
   }
@@ -103,19 +132,75 @@ connectButton.addEventListener('click', async () => {
 disconnectButton.addEventListener('click', async () => {
   if (!port) return;
   const activePort = port;
+  let stopFailed = false;
+  if (streamActive) {
+    try { await sendControl('stop'); }
+    catch { stopFailed = true; }
+  }
   port = null;
+  streamActive = false;
   disconnectButton.disabled = true;
   setStatus('Отключение…');
   try {
     await reader?.cancel();
     await readTask;
     await activePort.close();
-    setStatus('Отключено');
+    setStatus(stopFailed ? 'Отключено · остановка обмена не подтверждена' : 'Отключено');
   } catch (error) {
     setStatus(`Ошибка отключения: ${error.name || 'неизвестная'}`);
   } finally {
     setConnected(false);
   }
+});
+
+el('choose-continuous').addEventListener('click', () => {
+  continuousSelected = true;
+  updateWorkflow();
+});
+el('geometry').addEventListener('change', () => {
+  projectDraft = null;
+  updateWorkflow();
+});
+el('project-form').addEventListener('input', () => {
+  projectDraft = null;
+  el('project-summary').textContent = 'Изменения не сохранены.';
+  updateWorkflow();
+});
+el('project-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!port || !continuousSelected || !el('geometry').querySelector('input[value="inclined"]').checked) return;
+  const name = el('hole-name').value.trim();
+  const id = el('hole-id').value.trim();
+  const depth = Number(el('start-depth').value);
+  if (!name || !id || !Number.isFinite(depth) || depth < 0) { el('project-form').reportValidity(); return; }
+  projectDraft = { name, id, depth };
+  el('project-summary').textContent = `Сохранено в этой вкладке: ${name} · ${id} · ${depth} м`;
+  updateWorkflow();
+});
+el('start-stream').addEventListener('click', async () => {
+  if (!port || !projectDraft || streamActive) return;
+  el('start-stream').disabled = true;
+  el('stream-status').textContent = 'Отправка команды начала обмена…';
+  try {
+    await sendControl('start');
+    streamActive = true;
+    el('stream-status').textContent = 'Команда отправлена. Ожидаем ответ прибора.';
+  } catch (error) {
+    el('stream-status').textContent = `Не удалось начать обмен: ${error.name || error.message || 'ошибка'}`;
+  }
+  updateWorkflow();
+});
+el('stop-stream').addEventListener('click', async () => {
+  if (!port || !streamActive) return;
+  el('stop-stream').disabled = true;
+  try {
+    await sendControl('stop');
+    streamActive = false;
+    el('stream-status').textContent = 'Команда остановки обмена отправлена.';
+  } catch (error) {
+    el('stream-status').textContent = `Не удалось остановить обмен: ${error.name || error.message || 'ошибка'}`;
+  }
+  updateWorkflow();
 });
 
 el('clear').addEventListener('click', () => {
