@@ -56,12 +56,25 @@
       <pre id="ascii" aria-label="Входящие байты в текстовом виде"></pre>
     </section>
     <section class="panel">
+      <h2>Проверка входящих пакетов</h2>
+      <p class="stats">Корректных: <span id="packets">0</span> · ошибок контрольной суммы: <span id="packet-errors">0</span></p>
+      <pre id="packet-list" aria-label="Последние проверенные пакеты"></pre>
+      <p class="note">Проверяется только структура и контрольная сумма. Показания прибора не вычисляются.</p>
+    </section>
+    <section class="panel">
+      <h2>Локальная запись</h2>
+      <p class="note">Выберите текстовый файл с HEX-строками для проверки формата. Файл читается только в браузере и никуда не отправляется.</p>
+      <label for="recording">Файл записи</label>
+      <input id="recording" type="file" accept=".dat,.txt,text/plain">
+      <p id="recording-result" role="status">Файл не выбран</p>
+    </section>
+    <section class="panel">
       <div class="row"><button id="export" class="secondary" type="button" disabled>Сохранить журнал</button><button id="clear" class="secondary" type="button">Очистить</button></div>
       <p class="note">Данные хранятся только в памяти этой вкладки. Сохранение начинается по нажатию кнопки. Приложение не отправляет команды в порт.</p>
     </section>
     <p class="note">Экспериментальный просмотр данных. Не использовать для производственных измерений.</p>
   </main>
-  <script src="./app.js" defer></script>
+  <script src="./app.js" type="module"></script>
 </body>
 </html>
 

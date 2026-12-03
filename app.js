@@ -1,3 +1,5 @@
+import { PacketScanner, inspectHexLines } from './protocol.mjs';
+
 const el = (id) => document.getElementById(id);
 const connectButton = el('connect');
 const disconnectButton = el('disconnect');
@@ -14,6 +16,8 @@ let totalBytes = 0;
 let chunks = 0;
 let savedBytes = 0;
 let log = [];
+const scanner = new PacketScanner();
+let packetCount = 0;
 
 function setStatus(message) { status.textContent = message; }
 function setConnected(connected) {
@@ -35,6 +39,11 @@ function receive(value) {
   const ascii = Array.from(value, (byte) => byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : '.').join('');
   appendDisplay(el('hex'), hex + '\n');
   appendDisplay(el('ascii'), ascii + '\n');
+  const packets = scanner.push(value);
+  packetCount += packets.length;
+  el('packets').textContent = String(packetCount);
+  el('packet-errors').textContent = String(scanner.errors);
+  for (const packet of packets) appendDisplay(el('packet-list'), `ID ${packet.id} · ${packet.length} байт\n`);
   if (savedBytes < MAX_LOG_BYTES) {
     const kept = value.slice(0, MAX_LOG_BYTES - savedBytes);
     log.push(Array.from(kept, (byte) => byte.toString(16).padStart(2, '0')).join(' '));
@@ -112,11 +121,27 @@ disconnectButton.addEventListener('click', async () => {
 el('clear').addEventListener('click', () => {
   totalBytes = chunks = savedBytes = 0;
   log = [];
+  scanner.reset();
+  packetCount = 0;
   el('bytes').textContent = '0';
   el('chunks').textContent = '0';
   el('hex').textContent = '';
   el('ascii').textContent = '';
+  el('packets').textContent = '0';
+  el('packet-errors').textContent = '0';
+  el('packet-list').textContent = '';
   exportButton.disabled = true;
+});
+
+el('recording').addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const result = el('recording-result');
+  if (file.size > 20_000_000) { result.textContent = 'Файл слишком велик (максимум 20 МБ)'; return; }
+  try {
+    const summary = inspectHexLines(await file.text());
+    result.textContent = `Проверено: ${summary.valid} строк · ошибка контрольной суммы: ${summary.invalid} · другой формат: ${summary.other}`;
+  } catch { result.textContent = 'Не удалось прочитать файл'; }
 });
 
 exportButton.addEventListener('click', () => {
