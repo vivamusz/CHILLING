@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102434">
+  <meta name="description" content="Локальная диагностика последовательного соединения">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <title>CHILLING</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background:#0b1925; color:#f1f6fa }
+    * { box-sizing:border-box }
+    body { max-width:780px; margin:0 auto; padding:24px 16px 48px }
+    h1 { font-size:1.55rem; margin:0 0 4px }
+    h2 { font-size:1.1rem; margin:0 }
+    p { margin:8px 0 18px; color:#c1d0da }
+    .panel { background:#142b3b; border:1px solid #36566a; border-radius:14px; padding:16px; margin:16px 0 }
+    .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+    label { display:block; font-weight:600 }
+    select,button { min-height:44px; border-radius:8px; border:1px solid #7492a5; font:inherit; padding:8px 12px }
+    select { background:#0b1925; color:#fff }
+    button { background:#daf2ff; color:#092032; font-weight:700; cursor:pointer }
+    button:disabled { opacity:.48; cursor:not-allowed }
+    button.secondary { background:#213e51; color:#fff }
+    #status { font-weight:700; color:#aee5ff }
+    #support { margin:0; color:#d1dfe7 }
+    .stats { font-variant-numeric:tabular-nums; color:#c1d0da }
+    pre { margin:10px 0 0; padding:12px; min-height:150px; max-height:300px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; background:#07131d; border-radius:8px; font:13px/1.5 ui-monospace,monospace }
+    .note { font-size:.9rem }
+  </style>
+</head>
+<body>
+  <h1>CHILLING</h1>
+  <p>Диагностика последовательного соединения · только чтение</p>
+  <main>
+    <section class="panel" aria-label="Соединение">
+      <p id="support" role="status"></p>
+      <div class="row">
+        <label for="baud">Скорость порта</label>
+        <select id="baud">
+          <option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option>
+        </select>
+        <button id="connect" type="button">Подключить</button>
+        <button id="disconnect" class="secondary" type="button" disabled>Отключить</button>
+      </div>
+      <p>Состояние: <span id="status" role="status">Отключено</span></p>
+      <div class="stats">Получено: <span id="bytes">0</span> байт · фрагментов: <span id="chunks">0</span></div>
+    </section>
+    <section class="panel">
+      <div class="row"><h2>HEX</h2></div>
+      <pre id="hex" aria-label="Входящие байты в шестнадцатеричном виде"></pre>
+    </section>
+    <section class="panel">
+      <h2>ASCII</h2>
+      <pre id="ascii" aria-label="Входящие байты в текстовом виде"></pre>
+    </section>
+    <section class="panel">
+      <div class="row"><button id="export" class="secondary" type="button" disabled>Сохранить журнал</button><button id="clear" class="secondary" type="button">Очистить</button></div>
+      <p class="note">Данные хранятся только в памяти этой вкладки. Сохранение начинается по нажатию кнопки. Приложение не отправляет команды в порт.</p>
+    </section>
+    <p class="note">Экспериментальный просмотр данных. Не использовать для производственных измерений.</p>
+  </main>
+  <script src="./app.js" defer></script>
+</body>
+</html>
+
