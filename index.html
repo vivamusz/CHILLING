@@ -48,6 +48,7 @@
           <option>9600</option><option>19200</option><option>38400</option><option>57600</option><option>115200</option>
         </select>
         <button id="connect" type="button">Подключить</button>
+        <button id="simulate" class="secondary" type="button">Симулятор</button>
         <button id="disconnect" class="secondary" type="button" disabled>Отключить</button>
       </div>
       <p>Состояние: <span id="status" role="status">Отключено</span></p>
@@ -66,12 +67,22 @@
         <div class="field"><label for="hole-name">Буровая скважина</label><input id="hole-name" name="hole-name" type="text" maxlength="80" autocomplete="off" required disabled></div>
         <div class="field"><label for="hole-id">Идентификатор скважины</label><input id="hole-id" name="hole-id" type="text" maxlength="80" autocomplete="off" required disabled></div>
         <div class="field"><label for="start-depth">Начальная глубина, м</label><input id="start-depth" name="start-depth" type="number" step="0.01" min="0" value="0" required disabled></div>
+        <div class="field"><label for="latitude">Широта, °</label><input id="latitude" type="number" step="any" min="-90" max="90" required disabled></div>
+        <div class="field"><label for="longitude">Долгота, °</label><input id="longitude" type="number" step="any" min="-180" max="180" required disabled></div>
+        <div class="field"><label for="northing">Северная координата</label><input id="northing" type="number" step="any" required disabled></div>
+        <div class="field"><label for="easting">Восточная координата</label><input id="easting" type="number" step="any" required disabled></div>
+        <div class="field"><label for="elevation">Высота над уровнем моря, м</label><input id="elevation" type="number" step="any" required disabled></div>
+        <div class="field"><label for="grid-correction">Коррекция сетки, °</label><input id="grid-correction" type="number" step="any" required disabled></div>
+        <div class="field"><label for="reference">Стартовый ориентир</label><select id="reference" disabled><option value="northseek">Поиск севера</option><option value="reference">Известный ориентир</option><option value="rigaligner">Ориентир установки</option></select></div>
+        <div class="field"><label for="reference-azimuth">Азимут ориентира, ° (только для известного ориентира)</label><input id="reference-azimuth" type="number" step="any" min="0" max="359.999" disabled></div>
+        <div class="field"><label for="holdoff">Время ожидания, мин.</label><input id="holdoff" type="number" step="1" min="1" max="60" value="1" required disabled></div>
         <button id="save-project" type="submit" disabled>Сохранить данные</button>
       </form>
       <p id="project-summary" class="note">Данные скважины хранятся только в этой вкладке.</p>
       <div class="row"><button id="start-stream" type="button" disabled>Начать обмен данными</button><button id="stop-stream" class="secondary" type="button" disabled>Остановить обмен</button></div>
       <p id="stream-status" role="status">Обмен не запущен.</p>
-      <p class="note">Этот этап проверяет запуск потока. Активация измерения, поиск севера и расчёт азимута ещё не проверены.</p>
+      <div id="demo-workflow" hidden><p id="demo-stage" role="status">Синтетический сценарий ещё не запущен.</p><button id="demo-next" type="button" class="secondary" disabled>Следующий этап симуляции</button></div>
+      <p class="note">Симулятор выдаёт только синтетические пакеты для проверки интерфейса и разбиения потока. Он не рассчитывает измерения. Активация измерения, поиск севера и расчёт азимута ещё не проверены.</p>
     </section>
     <section class="panel">
       <div class="row"><h2>HEX</h2></div>
@@ -96,7 +107,7 @@
     </section>
     <section class="panel">
       <div class="row"><button id="export" class="secondary" type="button" disabled>Сохранить журнал</button><button id="clear" class="secondary" type="button">Очистить</button></div>
-      <p class="note">Данные хранятся только в памяти этой вкладки. Журнал сохраняется по нажатию кнопки. В порт отправляются только команды начала и остановки обмена после вашего нажатия.</p>
+      <p class="note">Данные хранятся только в памяти этой вкладки. Журнал TX/RX с временем и режимом сохраняется по нажатию кнопки. В порт отправляются только команды начала и остановки обмена после вашего нажатия.</p>
     </section>
     <p class="note">Экспериментальный просмотр данных. Не использовать для производственных измерений.</p>
   </main>

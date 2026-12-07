@@ -1,4 +1,6 @@
 import { PacketScanner, exchangeCommand, inspectHexLines } from './protocol.mjs';
+import { WebSerialTransport, ReplayTransport } from './transport.mjs';
+import { validateDraft } from './workflow.mjs';
 
 const el = (id) => document.getElementById(id);
 const connectButton = el('connect');
@@ -9,8 +11,7 @@ const support = el('support');
 const MAX_DISPLAY = 24_000;
 const MAX_LOG_BYTES = 1_000_000;
 
-let port = null;
-let reader = null;
+let transport = null;
 let readTask = null;
 let totalBytes = 0;
 let chunks = 0;
@@ -21,14 +22,32 @@ let packetCount = 0;
 let continuousSelected = false;
 let projectDraft = null;
 let streamActive = false;
+let transportMode = null;
+const BUILD = 'experimental-7';
+const DEMO_STAGES = ['Соединение с зондом', 'Ожидание перед инициализацией', 'Инициализация: зонд неподвижен', 'Непрерывный поток: синтетические пакеты', 'Завершение и выгрузка: только демонстрация'];
+let demoStage = -1;
+const hexOf = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(' ');
+function record(direction, bytes) {
+  if (savedBytes >= MAX_LOG_BYTES) return;
+  const kept = bytes.slice(0, MAX_LOG_BYTES - savedBytes);
+  log.push(JSON.stringify({ time: new Date().toISOString(), build: BUILD, mode: transportMode, direction, hex: hexOf(kept) }));
+  savedBytes += kept.length;
+  exportButton.disabled = false;
+}
+function recordState(state) {
+  log.push(JSON.stringify({ time: new Date().toISOString(), build: BUILD, mode: transportMode, state }));
+  exportButton.disabled = false;
+}
 
 function setStatus(message) { status.textContent = message; }
 function updateWorkflow() {
-  const connected = Boolean(port);
+  const connected = Boolean(transport);
   const inclined = el('geometry').querySelector('input[value="inclined"]').checked;
   el('choose-continuous').disabled = !connected;
   el('geometry').disabled = !connected || !continuousSelected;
   for (const input of el('project-form').querySelectorAll('input')) input.disabled = !connected || !continuousSelected || !inclined;
+  el('reference').disabled = !connected || !continuousSelected || !inclined;
+  el('reference-azimuth').disabled = !connected || !continuousSelected || !inclined || el('reference').value !== 'reference';
   el('save-project').disabled = !connected || !continuousSelected || !inclined;
   el('start-stream').disabled = !connected || !projectDraft || streamActive;
   el('stop-stream').disabled = !connected || !streamActive;
@@ -41,15 +60,17 @@ function updateWorkflow() {
 }
 function setConnected(connected) {
   connectButton.disabled = connected || !window.isSecureContext || !('serial' in navigator);
+  el('simulate').disabled = connected;
   disconnectButton.disabled = !connected;
   el('baud').disabled = connected;
+  el('demo-workflow').hidden = transportMode !== 'synthetic' || !connected;
   updateWorkflow();
 }
 async function sendControl(action) {
-  if (!port?.writable) throw new Error('Запись в порт недоступна');
-  const writer = port.writable.getWriter();
-  try { await writer.write(exchangeCommand(action)); }
-  finally { writer.releaseLock(); }
+  if (!transport) throw new Error('Нет соединения');
+  const bytes = exchangeCommand(action);
+  await transport.write(bytes);
+  record('TX', bytes);
 }
 function appendDisplay(target, line) {
   target.textContent = (target.textContent + line).slice(-MAX_DISPLAY);
@@ -62,7 +83,7 @@ function receive(value) {
   el('bytes').textContent = totalBytes.toLocaleString('ru-RU');
   el('chunks').textContent = chunks.toLocaleString('ru-RU');
   if (streamActive) el('stream-status').textContent = 'Входящие данные поступают.';
-  const hex = Array.from(value, (byte) => byte.toString(16).padStart(2, '0')).join(' ');
+  const hex = hexOf(value);
   const ascii = Array.from(value, (byte) => byte >= 32 && byte <= 126 ? String.fromCharCode(byte) : '.').join('');
   appendDisplay(el('hex'), hex + '\n');
   appendDisplay(el('ascii'), ascii + '\n');
@@ -71,80 +92,79 @@ function receive(value) {
   el('packets').textContent = String(packetCount);
   el('packet-errors').textContent = String(scanner.errors);
   for (const packet of packets) appendDisplay(el('packet-list'), `ID ${packet.id} · ${packet.length} байт\n`);
-  if (savedBytes < MAX_LOG_BYTES) {
-    const kept = value.slice(0, MAX_LOG_BYTES - savedBytes);
-    log.push(Array.from(kept, (byte) => byte.toString(16).padStart(2, '0')).join(' '));
-    savedBytes += kept.length;
-    exportButton.disabled = false;
-  }
+  record('RX', value);
 }
 
-async function readLoop(activePort) {
+async function readLoop(activeTransport) {
   try {
-    while (activePort.readable) {
-      reader = activePort.readable.getReader();
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          receive(value);
-        }
-      } catch (error) {
-        if (port === activePort) setStatus(`Ошибка чтения: ${error.name || 'неизвестная'}`);
-      } finally {
-        reader.releaseLock();
-        reader = null;
-      }
-      if (port !== activePort) break;
-    }
+    await activeTransport.read(receive);
+  } catch (error) {
+    if (transport === activeTransport) setStatus(`Ошибка чтения: ${error.name || 'неизвестная'}`);
   } finally {
-    if (port === activePort) {
-      port = null;
+    if (transport === activeTransport) {
+      transport = null;
       streamActive = false;
+      recordState('connection-ended');
       setConnected(false);
       setStatus('Соединение завершено');
       el('stream-status').textContent = 'Соединение завершено.';
-      try { await activePort.close(); } catch { /* Port may already be closed. */ }
+      try { await activeTransport.disconnect(); } catch { /* Port may already be closed. */ }
     }
   }
 }
 
 connectButton.addEventListener('click', async () => {
-  if (!('serial' in navigator) || port) return;
+  if (!('serial' in navigator) || transport) return;
   connectButton.disabled = true;
   setStatus('Выбор порта…');
-  let selected;
+  const selected = new WebSerialTransport(navigator.serial);
   try {
-    selected = await navigator.serial.requestPort();
     setStatus('Подключение…');
-    await selected.open({ baudRate: Number(el('baud').value) });
-    port = selected;
+    await selected.connect(Number(el('baud').value));
+    transport = selected;
+    transportMode = 'serial';
+    recordState('connected');
     setConnected(true);
     setStatus('Подключено · ожидание данных');
     readTask = readLoop(selected);
   } catch (error) {
     setStatus(error.name === 'NotFoundError' ? 'Выбор порта отменён' : `Ошибка подключения: ${error.name || 'неизвестная'}`);
-    if (selected && selected !== port) try { await selected.close(); } catch { /* Already closed. */ }
+    try { await selected.disconnect(); } catch { /* Already closed. */ }
     setConnected(false);
   }
 });
+el('simulate').addEventListener('click', async () => {
+  if (transport) return;
+  const selected = new ReplayTransport();
+  await selected.connect();
+  transport = selected;
+  transportMode = 'synthetic';
+  recordState('connected');
+  demoStage = -1;
+  el('demo-stage').textContent = 'Синтетический сценарий ещё не запущен.';
+  el('demo-next').disabled = true;
+  setConnected(true);
+  setStatus('Симулятор · синтетические пакеты');
+  readTask = readLoop(selected);
+});
 
 disconnectButton.addEventListener('click', async () => {
-  if (!port) return;
-  const activePort = port;
+  if (!transport) return;
+  const activeTransport = transport;
   let stopFailed = false;
   if (streamActive) {
     try { await sendControl('stop'); }
     catch { stopFailed = true; }
   }
-  port = null;
+  transport = null;
   streamActive = false;
+  recordState('disconnecting');
   disconnectButton.disabled = true;
   setStatus('Отключение…');
   try {
-    await reader?.cancel();
+    await activeTransport.disconnect();
     await readTask;
-    await activePort.close();
+    recordState('disconnected');
     setStatus(stopFailed ? 'Отключено · остановка обмена не подтверждена' : 'Отключено');
   } catch (error) {
     setStatus(`Ошибка отключения: ${error.name || 'неизвестная'}`);
@@ -166,37 +186,64 @@ el('project-form').addEventListener('input', () => {
   el('project-summary').textContent = 'Изменения не сохранены.';
   updateWorkflow();
 });
+el('reference').addEventListener('change', () => {
+  projectDraft = null;
+  el('project-summary').textContent = 'Изменения не сохранены.';
+  updateWorkflow();
+});
 el('project-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  if (!port || !continuousSelected || !el('geometry').querySelector('input[value="inclined"]').checked) return;
-  const name = el('hole-name').value.trim();
-  const id = el('hole-id').value.trim();
-  const depth = Number(el('start-depth').value);
-  if (!name || !id || !Number.isFinite(depth) || depth < 0) { el('project-form').reportValidity(); return; }
-  projectDraft = { name, id, depth };
-  el('project-summary').textContent = `Сохранено в этой вкладке: ${name} · ${id} · ${depth} м`;
+  if (!transport || !continuousSelected || !el('geometry').querySelector('input[value="inclined"]').checked) return;
+  try {
+    projectDraft = validateDraft({
+      name: el('hole-name').value, id: el('hole-id').value, depth: el('start-depth').value,
+      latitude: el('latitude').value, longitude: el('longitude').value,
+      northing: el('northing').value, easting: el('easting').value,
+      elevation: el('elevation').value, gridCorrection: el('grid-correction').value,
+      reference: el('reference').value, referenceAzimuth: el('reference-azimuth').value,
+      holdoff: el('holdoff').value,
+    });
+  } catch (error) {
+    el('project-summary').textContent = error.message;
+    return;
+  }
+  el('project-summary').textContent = `Данные сохранены только в этой вкладке. Начальная глубина: ${projectDraft.depth} м.`;
   updateWorkflow();
 });
 el('start-stream').addEventListener('click', async () => {
-  if (!port || !projectDraft || streamActive) return;
+  if (!transport || !projectDraft || streamActive) return;
   el('start-stream').disabled = true;
   el('stream-status').textContent = 'Отправка команды начала обмена…';
   try {
     await sendControl('start');
     streamActive = true;
+    recordState('exchange-start-sent');
     el('stream-status').textContent = 'Команда отправлена. Ожидаем ответ прибора.';
+    if (transportMode === 'synthetic') {
+      demoStage = 0;
+      el('demo-stage').textContent = `Симуляция: ${DEMO_STAGES[demoStage]}. Показания не формируются.`;
+      el('demo-next').disabled = false;
+    }
   } catch (error) {
     el('stream-status').textContent = `Не удалось начать обмен: ${error.name || error.message || 'ошибка'}`;
   }
   updateWorkflow();
 });
+el('demo-next').addEventListener('click', () => {
+  if (transportMode !== 'synthetic' || !streamActive || demoStage < 0) return;
+  demoStage = Math.min(demoStage + 1, DEMO_STAGES.length - 1);
+  el('demo-stage').textContent = `Симуляция: ${DEMO_STAGES[demoStage]}. Показания не формируются.`;
+  el('demo-next').disabled = demoStage === DEMO_STAGES.length - 1;
+});
 el('stop-stream').addEventListener('click', async () => {
-  if (!port || !streamActive) return;
+  if (!transport || !streamActive) return;
   el('stop-stream').disabled = true;
   try {
     await sendControl('stop');
     streamActive = false;
+    recordState('exchange-stop-sent');
     el('stream-status').textContent = 'Команда остановки обмена отправлена.';
+    el('demo-next').disabled = true;
   } catch (error) {
     el('stream-status').textContent = `Не удалось остановить обмен: ${error.name || error.message || 'ошибка'}`;
   }
@@ -234,7 +281,7 @@ exportButton.addEventListener('click', () => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'serial-log.txt';
+  link.download = transportMode === 'synthetic' ? 'synthetic-serial-log.jsonl' : 'serial-log.jsonl';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 });
